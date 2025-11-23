@@ -1,17 +1,8 @@
-'''
-Author: Mrasamu
-Date: 2024-12-08 01:15:00
-LastEditors: Mrasamu
-LastEditTime: 2024-12-14 11:33:13
-description: file content
-FilePath: /cursor/qt_gui.py
-'''
+#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 
 from PyQt5 import QtCore, QtGui, QtWidgets
 from PyQt5.QtCore import Qt
-
-# from ros_video_display import ROSVideoDisplay
 
 class Ui_MainWindow(object):
     def setupUi(self, MainWindow):
@@ -55,7 +46,8 @@ class Ui_MainWindow(object):
         self.mainLayout = QtWidgets.QVBoxLayout(self.centralwidget)
         self.mainLayout.setSpacing(10)
         self.mainLayout.setContentsMargins(20, 20, 20, 20)
-        # 创建顶部信息卡片
+        
+        ########### 顶部信息卡片 ###########
         self.infoCard = QtWidgets.QWidget()
         self.infoCard.setStyleSheet("""
             QWidget {
@@ -64,8 +56,6 @@ class Ui_MainWindow(object):
                 border: 1px solid #e0e0e0;
             }
         """)
-
-        # 使用 GridLayout，左边按钮跨两行，右边三列竖排
         self.infoLayout = QtWidgets.QGridLayout(self.infoCard)
         self.infoLayout.setContentsMargins(30, 20, 30, 20)
         self.infoLayout.setHorizontalSpacing(30)
@@ -95,7 +85,6 @@ class Ui_MainWindow(object):
         self.refreshButton.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
         self.buttonLayout.addWidget(self.refreshButton, stretch=1)
 
-        # 把整个列放入 GridLayout，占两行，高度随右侧变化
         self.infoLayout.addLayout(self.buttonLayout, 0, 0, 2, 1)
 
         # ===== 中间一：队伍名称 =====
@@ -157,7 +146,6 @@ class Ui_MainWindow(object):
         self.infoLayout.addLayout(self.timeLayout, 0, 2, 2, 1)
         self.infoLayout.addLayout(self.scoreLayout, 0, 3, 2, 1)
 
-        # ===== 保证行列对齐 =====
         self.infoLayout.setColumnStretch(1, 1)
         self.infoLayout.setColumnStretch(2, 1)
         self.infoLayout.setColumnStretch(3, 1)
@@ -167,7 +155,7 @@ class Ui_MainWindow(object):
         # 将信息卡片添加到主布局
         self.mainLayout.addWidget(self.infoCard)
         
-        # 创建内容区域
+        ########### 比赛任务状态区域 ###########
         self.contentArea = QtWidgets.QHBoxLayout()
         self.contentArea.setSpacing(20)
         
@@ -204,54 +192,57 @@ class Ui_MainWindow(object):
         self.resultsLayout = QtWidgets.QVBoxLayout(self.resultsCard)
         self.resultsLayout.setContentsMargins(20, 20, 20, 20)
 
-        # 创建一个顶部按钮布局，包含"起飞"和"降落"按钮
+        # 起飞降落状态
         topLayout = QtWidgets.QVBoxLayout()
         self.takeoffButton = QtWidgets.QPushButton("起飞成功")
         self.landingButton = QtWidgets.QPushButton("降落成功")
+        self.takeoffButton.setFixedWidth(220)
+        self.landingButton.setFixedWidth(220)
         topLayout.addWidget(self.takeoffButton)
         topLayout.addWidget(self.landingButton)
-
+        spacerWidget = QtWidgets.QWidget()
+        spacerWidget.setFixedWidth(50)
+        spacerWidget.setStyleSheet("border: none;")
+        # 识别球状态
         circleLayout = QtWidgets.QGridLayout()
         circleLayout.setSpacing(15)
-
-        # --- 第一行：正确答案 ---
         titleCorrect = QtWidgets.QLabel("正确答案：")
-        titleCorrect.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        titleCorrect.setStyleSheet("font-size: 28px; font-weight: bold;")
+        titleCorrect.setAlignment(Qt.AlignCenter)
+        titleCorrect.setStyleSheet("font-size: 24px; font-weight: bold;")
         circleLayout.addWidget(titleCorrect, 0, 0)
 
         self.correct_labels = []
         for i in range(2):
             btn = QtWidgets.QPushButton("")
-            btn.setFixedSize(36, 36)
+            btn.setFixedSize(40, 40)
             btn.setEnabled(False)
             btn.setStyleSheet("""
                 background-color: #00aaff;
-                border-radius: 18px;
+                border-radius: 20px;
                 border: 2px solid #0077cc;
             """)
             self.correct_labels.append(btn)
             circleLayout.addWidget(btn, 0, i + 1)
 
-        # --- 第二行：识别结果 ---
         titleResult = QtWidgets.QLabel("识别结果：")
-        titleResult.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        titleResult.setStyleSheet("font-size: 28px; font-weight: bold;")
+        titleResult.setAlignment(Qt.AlignCenter)
+        titleResult.setStyleSheet("font-size: 24px; font-weight: bold;")
         circleLayout.addWidget(titleResult, 1, 0)
 
         self.result_labels = []
         for i in range(2):
             btn = QtWidgets.QPushButton("")
-            btn.setFixedSize(36, 36)
+            btn.setFixedSize(40, 40)
             btn.setEnabled(False)
             btn.setStyleSheet("""
                 background-color: #ffaa00;
-                border-radius: 18px;
+                border-radius: 20px;
                 border: 2px solid #cc7700;
             """)
             self.result_labels.append(btn)
             circleLayout.addWidget(btn, 1, i + 1)
-        # --- 红点穿窗 ---
+
+        # 穿窗状态
         windowsGroup = QtWidgets.QWidget()
         windowsGroup.setStyleSheet("""
             QWidget {
@@ -269,28 +260,20 @@ class Ui_MainWindow(object):
         for i in range(3):
             window = QtWidgets.QPushButton("")
             window.setFixedSize(80, 40)
-            window.setEnabled(True)
-            window.setCheckable(True)  # 使按钮可 toggle
-            
+            window.setEnabled(True)            
             window.setStyleSheet("""
                 QPushButton {
-                    background-color: #87CEEB;  /* 天蓝色 */
-                    border: 2px solid #3498db;
+                    background-color: #87CEEB;
+                    border: 2px solid #ADEAEA;
                     border-radius: 5px;
                 }
-                QPushButton:checked {
-                    background-color: #ff5555;
-                    border: 2px solid #cc0000;
-                }
+               
             """)
-
-            # 点击信号
-            # window.clicked.connect(lambda _, idx=i: self.on_window_clicked(idx))
 
             self.window_buttons.append(window)
             windowsGroupLayout.addWidget(window)
 
-        # --- 九宫格白板容器 ---
+        # 感应灯九宫格状态
         self.boardWidget = QtWidgets.QWidget()
         self.boardWidget.setStyleSheet("""
             QWidget {
@@ -304,7 +287,7 @@ class Ui_MainWindow(object):
 
         # --- 九宫格布局 ---
         gridLayout = QtWidgets.QGridLayout()
-        gridLayout.setSpacing(20)      # 每个圆之间的间隔
+        gridLayout.setSpacing(30)      # 每个圆之间的间隔
         gridLayout.setContentsMargins(10, 10, 10, 10)
 
         self.grid_buttons = []         # 存 9 个圆按钮
@@ -313,8 +296,8 @@ class Ui_MainWindow(object):
             row = []
             for j in range(3):
                 btn = QtWidgets.QPushButton("")
-                btn.setFixedSize(120, 120)         # 圆直径
-                btn.setEnabled(False)              # 默认不可点（你可以改成 True）
+                btn.setFixedSize(120, 120)
+                btn.setEnabled(False)              
                 btn.setStyleSheet("""
                     QPushButton {
                         background-color: #cccccc;
@@ -330,20 +313,16 @@ class Ui_MainWindow(object):
 
         boardLayout.addLayout(gridLayout)
 
-        # 你原来 resultsLayout = QVBoxLayout(self.resultsCard) 已经有内容了
-        # 只需要把整个“九宫格白板”加进去
-        
         topRowLayout = QtWidgets.QHBoxLayout()
         # 左侧按钮是一个垂直布局
         topRowLayout.addLayout(topLayout)
+        topRowLayout.addWidget(spacerWidget)
         # 右侧是正确答案 + 识别结果（2x3）
         topRowLayout.addLayout(circleLayout)
-        # 把这一行（按钮+圆圈）加入总布局
         self.resultsLayout.addLayout(topRowLayout)
         # 加入窗户
         self.resultsLayout.addWidget(windowsGroup)
-        # 再加入九宫格
-        # self.resultsLayout.addLayout(gridLayout)
+        # 加入九宫格
         self.resultsLayout.addWidget(self.boardWidget)
         # 让所有内容靠上
         self.resultsLayout.addStretch(1)
@@ -371,7 +350,6 @@ class Ui_MainWindow(object):
         self.videoLabel = QtWidgets.QLabel("实时视频流")
         self.videoLayout.addWidget(self.videoLabel)
         
-        # 替换 self.videoDisplay = ROSVideoDisplay()
         self.videoDisplay = QtWidgets.QLabel()
         self.videoDisplay.setMinimumSize(800, 600)
         self.videoDisplay.setStyleSheet("""

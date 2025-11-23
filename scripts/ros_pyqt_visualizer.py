@@ -30,8 +30,6 @@ def ros_worker(master_uri, local_ip, rmtt_name, queue):
     def judge_cb(msg):
         queue.put(("judge", msg.data))
 
-    bridge = CvBridge()
-
     def image_cb(data):
         try:
             np_arr = np.fromstring(data.data, np.uint8)
@@ -39,7 +37,7 @@ def ros_worker(master_uri, local_ip, rmtt_name, queue):
             cv_image = cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)
             queue.put(("image", cv_image))
         except Exception as e:
-            rospy.logerr(f"图像转换失败: {e}")
+            rospy.logerr(f"img convert failed: {e}")
 
     rospy.Subscriber("/judge", String, judge_cb)
     rospy.Subscriber(f"/{rmtt_name}/image_raw/compressed", CompressedImage, image_cb)
@@ -61,7 +59,7 @@ class RosVisualizer(QMainWindow):
             self.ui.teamComboBox.addItem(t["name"], t.get("ros_master", ""))
         self.ui.teamComboBox.currentTextChanged.connect(self.update_team_name)
 
-        # 按钮绑定
+        # 按钮点击事件绑定
         self.ui.timerStartButton.clicked.connect(self.start_match_timer)
         self.ui.timerStopButton.clicked.connect(self.stop_match_timer)
         self.ui.takeoffButton.clicked.connect(self.handle_takeoff)
@@ -78,24 +76,19 @@ class RosVisualizer(QMainWindow):
         # 分数系统变量
         self.score = 0
         # 记录九宫格中被标红的编号（字符串 "1".."9"）
-        self.btn_red_numbers = set()
+        self.light_numbers = set()
         # 记录已点击并计分的红圈编号（字符串）
-        self.btn_clicked_reds = set()
-        # 记录 judge 颜色判定最近一次被处理的字符串，避免重复多次计分
-        # self.last_judge_payload = None
-
-        # 初始化穿窗
-        self.clicked_target = None
-        self.setup_window_buttons()
-
-        # 初始化九宫格事件
-        self.init_btn_click_events()
-
-        # 不再显示固定编号文字
-        self.fixed_positions = {}
+        self.light_clicked = set()
 
         # 设置识别判定区（一行：起飞 按钮 + 正确色2 + 识别色2 + 降落按钮）
-        self.setup_judge_area()
+        self.setup_recog_ball()
+
+        # 初始化穿窗
+        self.clicked_window = None
+        self.setup_window_buttons()
+
+        # 初始化感应灯九宫格
+        self.setup_light_buttons()
 
         # 定时器：统一刷新 GUI 和 ROS 消息
         self.gui_timer = QTimer()
@@ -106,7 +99,7 @@ class RosVisualizer(QMainWindow):
         self.ros_proc = None
         self.ros_queue = None
 
-        # 初次重置：生成九宫格红点与正确答案
+        # 初次重置
         self.reset_all()
 
     # ---------------- 队伍管理 ---------------- #
@@ -117,7 +110,7 @@ class RosVisualizer(QMainWindow):
                 config = yaml.safe_load(f)
             return config.get("teams", [])
         except Exception as e:
-            print(f"[Error] 加载队伍列表失败: {e}")
+            print(f"[Error] Load team list failed: {e}")
             return []
 
     def update_team_name(self, name):
@@ -137,31 +130,25 @@ class RosVisualizer(QMainWindow):
         self.ros_proc = p
         self.ros_queue = q
 
-        # 切换队伍时重置（按你的要求：每次切换队伍会重新标注九宫格与正确答案）
+        # 切换队伍时重置
         self.reset_all()
 
     # ---------------- ROS 消息处理 ---------------- #
     def handle_ros_msg(self, topic, data):
-        """处理 /judge 消息：集成分数逻辑"""
         if topic != "judge":
             return
 
         msg = data.strip()
-
         # ---- 颜色判定（例如 "rg","rb"） ----
         if not self.recog_done:
             if len(msg) == 2 and all(c in 'rgb' for c in msg.lower()):
-                # 避免对相同 payload 重复计分：只处理不同于上一次的 payload
-                # if msg != self.last_judge_payload:
-                    # self.last_judge_payload = msg
-                self.handle_color_judge_payload(msg.lower())
+                self.handle_recog_judge(msg.lower())
                 return
 
-    def handle_color_judge_payload(self, payload):
+    def handle_recog_judge(self, payload):
         """
-        payload 示例: "rg","rb" 等（两个字符，每个是 r/g/b）
-        把 payload 填入下排两个圆，并按与上排正确答案匹配数计分（每正确一个 +10）
-        匹配要求顺序对：颜色和位置都必须一致才算正确。
+        示例: "rg","rb" 等（两个字符，每个是 r/g/b）
+        要求颜色和位置都必须一致才算正确。
         """
         p = payload.lower()
         print(p)
@@ -180,21 +167,14 @@ class RosVisualizer(QMainWindow):
             btn = self.result_labels[i]
             # 根据颜色字符设置显示颜色
             btn.setStyleSheet(f"background-color: {color_map.get(ch, '#ffffff')}; border-radius: 18px; border: 1px solid #999;")
-            btn.setProperty("color_char", ch)
-            # print(f"设置按钮 {i+1} 颜色为: {color_map.get(ch, '#ffffff')}，字符: {ch}")
-            
+            btn.setProperty("color_char", ch)            
             # 判断颜色和位置是否匹配
             if str(ch) == correct_chars[i]:
                 add_score += 10
 
-        # 增加分数
         self.score += add_score
         self.recog_done = True
-        # 更新得分显示
         self.ui.scoreDisplay.setText(str(self.score))
-
-        # print(f"本次得分: {add_score}, 总得分: {self.score}")
-
 
     # ---------------- GUI 更新 ---------------- #
     def update_gui(self):
@@ -211,11 +191,10 @@ class RosVisualizer(QMainWindow):
             self.match_timer = self.match_timer.addMSecs(100)
             self.ui.timerDisplay.setText(self.match_timer.toString("mm:ss.zzz"))
 
-        # 更新分数显示（周期性同步）
+        # 更新分数显示
         self.ui.scoreDisplay.setText(str(self.score))
 
     def update_video_display(self, frame):
-        """frame 是 numpy 数组 (H, W, 3)"""
         h, w, ch = frame.shape
         bytes_per_line = 3 * w
         q_img = QImage(frame.data, w, h, bytes_per_line, QImage.Format_RGB888)
@@ -226,7 +205,7 @@ class RosVisualizer(QMainWindow):
             self.ros_proc.terminate()
         event.accept()
 
-    # ---------------- 比赛控制 ---------------- #
+    # ---------------- 比赛状态控制 ---------------- #
     def start_match_timer(self):
         self.match_timer_running = True
         self.match_timer = QTime(0, 0)
@@ -238,7 +217,7 @@ class RosVisualizer(QMainWindow):
         self.ui.timerStartButton.setEnabled(True)
         self.ui.timerStopButton.setEnabled(False)
 
-    # ---------------- 起飞和降落按钮 ---------------- #
+    # ---------------- 起飞和降落状态 ---------------- #
     def handle_takeoff(self):
         if not self.takeoff_done:
             self.takeoff_done = True
@@ -255,11 +234,31 @@ class RosVisualizer(QMainWindow):
             self.score += 15
             self.ui.scoreDisplay.setText(str(self.score))
 
-    # ---------------- 穿窗按钮 ---------------- #
+    # ---------------- 球识别状态 ---------------- #
+    def set_button_green(self, btn):
+        btn.setStyleSheet(
+            "font-size: 18px; padding: 10px; border-radius: 5px; "
+            "background-color: #4CAF50; color: white;"
+        )
+
+    def setup_recog_ball(self):
+        self.correct_labels = self.ui.correct_labels
+        self.result_labels = self.ui.result_labels
+
+        # --- 按钮引用 ---
+        self.takeoffButton = self.ui.takeoffButton
+        self.landingButton = self.ui.landingButton
+
+        # --- 点击按钮变绿 ---
+        self.takeoffButton.clicked.connect(
+            lambda: self.set_button_green(self.takeoffButton)
+        )
+        self.landingButton.clicked.connect(
+            lambda: self.set_button_green(self.landingButton)
+        )
+
+    # ---------------- 穿窗状态 ---------------- #
     def setup_window_buttons(self):
-        """
-        负责绑定按钮点击事件，并随机选一个窗户作为目标窗户
-        """
         # 随机选择一个窗户作为目标窗户
         self.target_window = random.randint(0, len(self.ui.window_buttons) - 1)
         
@@ -281,10 +280,8 @@ class RosVisualizer(QMainWindow):
         处理窗户按钮点击事件。
         如果点击的是目标窗户，更新分数并改变窗户颜色
         """
-        # print(f"窗口 {index + 1} 被点击")
-        
         if index == self.target_window:
-            if not self.clicked_target:
+            if not self.clicked_window:
                 # 如果目标窗户未被点击过，加10分，标为绿色
                 self.score += 20
                 self.ui.window_buttons[index].setStyleSheet("""
@@ -294,7 +291,7 @@ class RosVisualizer(QMainWindow):
                         border-radius: 5px;
                     }
                 """)
-                self.clicked_target = True  # 标记目标窗户已点击
+                self.clicked_window = True
             else:
                 # 如果目标窗户已经被点击过，扣回分数，重新标红
                 self.score -= 20
@@ -305,13 +302,12 @@ class RosVisualizer(QMainWindow):
                         border-radius: 5px;
                     }
                 """)
-                self.clicked_target = False  # 目标窗户未点击状态
+                self.clicked_window = False
                 
             # 更新分数显示
             self.ui.scoreDisplay.setText(str(self.score))
 
-    # ---------------- 九宫格点击事件 ---------------- #
-    # --- 设置按钮颜色和文字 ---
+    # ---------------- 感应灯九宫格状态 ---------------- #
     def set_btn_color_and_text(self, btn, color, text=""):
         """
         设置按钮背景色和按钮上显示的文字
@@ -328,8 +324,7 @@ class RosVisualizer(QMainWindow):
         """)
         btn.setText(text)
 
-    # --- 初始化九宫格按钮 ---
-    def init_btn_click_events(self):
+    def setup_light_buttons(self):
         """绑定每个九宫格按钮的点击事件，并初始化状态"""
         self.num_to_pos = {
             "1": (0, 0), "2": (0, 1), "3": (0, 2),
@@ -337,93 +332,44 @@ class RosVisualizer(QMainWindow):
             "7": (2, 0), "8": (2, 1), "9": (2, 2)
         }
 
-        # self.btn_red_numbers = set()
-        # self.btn_clicked_reds = set()   # 当前已点击变绿的红色按钮集合
-
         for num, pos in self.num_to_pos.items():
             btn = self.ui.grid_buttons[pos[0]][pos[1]]
             btn.clicked.connect(lambda _, n=num: self.handle_btn_click(n))
             self.set_btn_color_and_text(btn, "#cccccc", "")
             btn.setEnabled(True)
-            btn.setProperty("grid_num", num)
-            btn.setProperty("active", False)
+            # btn.setProperty("grid_num", num)
+            # btn.setProperty("active", False)
 
-    # --- 点击按钮处理函数（可逆计分） ---
     def handle_btn_click(self, number):
+        """ 点击按钮处理函数 """
         pos = self.num_to_pos.get(number)
         if not pos:
             return
 
         btn = self.ui.grid_buttons[pos[0]][pos[1]]
+        if number not in self.light_numbers:
+            return 
 
-        if number not in self.btn_red_numbers:
-            return  # 非红按钮不处理
-
-        # 可逆逻辑
-        if number in self.btn_clicked_reds:
+        if number in self.light_clicked:
             # 已变绿，再点击 → 变红，扣分
-            self.set_btn_color_and_text(btn, "#e74c3c", btn.text())  # 保留顺序数字
-            self.btn_clicked_reds.remove(number)
+            self.set_btn_color_and_text(btn, "#e74c3c", btn.text())
+            self.light_clicked.remove(number)
             self.score -= 10
         else:
             # 未点击 → 变绿，加分
             self.set_btn_color_and_text(btn, "#27ae60", btn.text())
-            self.btn_clicked_reds.add(number)
+            self.light_clicked.add(number)
             self.score += 10
 
         self.ui.scoreDisplay.setText(str(self.score))
 
-    # --- 标记红色按钮函数（带顺序数字） ---
-    def mark_red_buttons(self, red_numbers):
-        """
-        red_numbers: list，表示本轮红色按钮顺序，例如 ["3", "7", "1"]
-        """
-        self.btn_red_numbers = set(red_numbers)
-        self.btn_clicked_reds.clear()
-
-        for idx, num in enumerate(red_numbers, start=1):
-            pos = self.num_to_pos[num]
-            btn = self.ui.grid_buttons[pos[0]][pos[1]]
-            self.set_btn_color_and_text(btn, "#e74c3c", str(idx))  # 红色 + 顺序数字
-            btn.setEnabled(True)
-
-        # 其他按钮恢复灰色、不可点击
-        for num, pos in self.num_to_pos.items():
-            if num not in self.btn_red_numbers:
-                btn = self.ui.grid_buttons[pos[0]][pos[1]]
-                self.set_btn_color_and_text(btn, "#cccccc", "")
-                btn.setEnabled(False)
-
-    # ---------------- 识别判定区 UI 初始化（改为一行） ---------------- #
-    def set_button_green(self, btn):
-        btn.setStyleSheet(
-            "font-size: 18px; padding: 10px; border-radius: 5px; "
-            "background-color: #4CAF50; color: white;"
-        )
-
-    def setup_judge_area(self):
-        self.correct_labels = self.ui.correct_labels
-        self.result_labels = self.ui.result_labels
-
-        # --- 按钮引用 ---
-        self.takeoffButton = self.ui.takeoffButton
-        self.landingButton = self.ui.landingButton
-
-        # --- 点击按钮变绿 ---
-        self.takeoffButton.clicked.connect(
-            lambda: self.set_button_green(self.takeoffButton)
-        )
-        self.landingButton.clicked.connect(
-            lambda: self.set_button_green(self.landingButton)
-        )
-
-    # ---------------- 重置 ---------------- #
+    # ---------------- 重置相关函数 ---------------- #
     def reset_windows(self):
         for idx, window in enumerate(self.ui.window_buttons):
             window.setStyleSheet("""
                     QPushButton {
                         background-color: #87CEEB;
-                        border: 2px solid #cc0000;
+                        border: 2px solid #ADEAEA;
                         border-radius: 5px;
                     }
                 """)
@@ -440,56 +386,34 @@ class RosVisualizer(QMainWindow):
         """)
 
     def reset_lights(self):
-        # 网格：样式/状态清空（不显示任何文字），并随机选择 3 个编号设为红色（不显示编号）
-        # for num, pos in self.num_to_pos.items():
-        #     try:
-        #         btn = self.ui.grid_buttons[pos[0]][pos[1]]
-        #         btn.setStyleSheet("""
-        #             QPushButton {
-        #                 background-color: #cccccc;
-        #                 border-radius: 60px;
-        #                 border: 2px solid #999999;
-        #             }
-        #         """)
-
-        #         # 存储属性（可选：扩展用）
-        #         btn.setProperty("grid_num", num)
-        #         btn.setProperty("active", False)
-        #     except Exception:
-        #         continue
-
-        # 随机选 3 个不同编号设为红色（不显示数字）
+        # 随机选 3 个感应灯标记为红色
         try:
             choose = random.sample(list(self.num_to_pos.keys()), 3)
         except Exception:
             choose = []
-        # self.btn_red_numbers = set(choose)
-        self.mark_red_buttons(choose)
-        # for num in choose:
-        #     pos = self.num_to_pos[num]
-        #     try:
-        #         btn = self.ui.grid_buttons[pos[0]][pos[1]]
-        #         btn.setStyleSheet("""
-        #             QPushButton {
-        #                 background-color: #FF0000;
-        #                 border-radius: 60px;
-        #                 border: 2px solid #999999;
-        #             }
-        #         """)
+        self.light_numbers = set(choose)
+        self.light_clicked.clear()
 
-        #     except Exception:
-        #         continue
+        for idx, num in enumerate(choose, start=1):
+            pos = self.num_to_pos[num]
+            btn = self.ui.grid_buttons[pos[0]][pos[1]]
+            self.set_btn_color_and_text(btn, "#e74c3c", str(idx))  # 红色 + 顺序数字
+            btn.setEnabled(True)
+
+        # 其他按钮恢复灰色、不可点击
+        for num, pos in self.num_to_pos.items():
+            if num not in self.light_numbers:
+                btn = self.ui.grid_buttons[pos[0]][pos[1]]
+                self.set_btn_color_and_text(btn, "#cccccc", "")
+                btn.setEnabled(False)
 
     def reset_all(self):
         # 分数与识别记录
         self.score = 0
         self.ui.scoreDisplay.setText("0")
-        self.btn_red_numbers.clear()
-        self.btn_clicked_reds.clear()
-        self.clicked_target = None
-        # self.last_judge_payload = None
-        if hasattr(self, "legacy_recognition_results"):
-            self.legacy_recognition_results.clear()
+        self.light_numbers.clear()
+        self.light_clicked.clear()
+        self.clicked_window = None
 
         # 计时器
         self.match_timer = QTime(0, 0)
@@ -498,32 +422,30 @@ class RosVisualizer(QMainWindow):
         self.ui.timerStartButton.setEnabled(True)
         self.ui.timerStopButton.setEnabled(False)
 
-        # 起飞/降落按钮恢复（位置已在 judge_area）
+        # 起飞/降落状态恢复
         self.takeoff_done = False
         self.landing_done = False
-        self.recog_done = False
+        
         self.ui.takeoffButton.setEnabled(True)
         self.ui.takeoffButton.setStyleSheet("")
         self.ui.landingButton.setEnabled(True)
         self.ui.landingButton.setStyleSheet("")
 
-        # 窗户
+        # 识别球状态重置
+        self.reset_recog()
+
+        # 穿窗状态恢复
         self.reset_windows()
 
-        # 九宫格感应灯
-        self.reset_lights()
+        # 九宫格感应灯状态重置
+        self.reset_lights()        
 
-        # 识别判定区：生成新的正确答案并清除识别结果显示
-        self.generate_correct_answer()
-        for btn in self.result_labels:
-            btn.setStyleSheet("background-color: #ffffff; border-radius: 18px; border: 1px solid #999;")
-            btn.setProperty("color_char", None)
-
-    def generate_correct_answer(self):
+    def reset_recog(self):
         """
         从 RGB 三色中选择两种作为正确答案（不重复），并填入上排两个圆（self.correct_labels）。
         使用字符 'r','g','b' 存储在属性 color_char 中。
         """
+        self.recog_done = False
         choices = random.sample(['r', 'g', 'b'], 2)
         color_map = {'r': '#FF0000', 'g': '#27ae60', 'b': '#3498db'}
         for i, ch in enumerate(choices):
@@ -531,8 +453,11 @@ class RosVisualizer(QMainWindow):
             btn.setStyleSheet(f"background-color: {color_map.get(ch, '#ffffff')}; border-radius: 18px; border: 1px solid #999;")
             btn.setProperty("color_char", ch)
 
-    # ---------------- 主入口 ---------------- #
+        for btn in self.result_labels:
+            btn.setStyleSheet("background-color: #ffffff; border-radius: 18px; border: 1px solid #999;")
+            btn.setProperty("color_char", None)
 
+# ---------------- 主入口 ---------------- #
 def main(local_ip):
     multiprocessing.set_start_method("spawn")
     app = QApplication(sys.argv)
