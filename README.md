@@ -1,75 +1,55 @@
 # Drone Competition Judging System
 
-This is a judging system for drone competitions, used to evaluate team performance in drone recognition tasks. The system provides real-time video display, score calculation, and result verification functions.
+This is a judging system for drone competitions, designed to assess the performance of competing teams in drone recognition tasks. The system provides real-time video display, score calculation, and result validation functions.
 
 ## Features
 
-- Real-time drone video stream display
-- Automatic scoring system
-- Modern graphical interface
-- Multi-stage competition scoring support
-- Real-time team information and score display
+- Real-time display of drone video streams
+- Automated scoring system
+- Real-time display of team information and scores
 
 ## Instructions
 
-### Step 1: Connect Device
-Connect the drone and start the tello_state node
+### Step 1: Connect Devices
+Connect to the local network of the drone.
 
-### Step 2: Run Demo
+### Step 2: Run the Demo
 ```bash
 chmod +x demo.sh
 ./demo.sh
 ```
-After running, the interface will display team name, answers, and images. Related settings can be modified in `config.yaml`.
+After running the script, the interface will display information such as team names, answers, and images. Related settings can be modified in the teams.yaml file. Be sure to set the MASTER IP to the IP address of the team’s computer.
 
 ### Step 3: Scoring
-Run `score.py` in the `scripts` directory and send messages of type `std_msgs/String` to the `/judge` topic. The interface will automatically score based on the answers.
+- Takeoff and landing, window crossing, and sensor light tracking are manually scored.
+- Ball recognition is automatically scored, and the judging system will only accept one recognition result.
+- Please send the results after all recognition tasks are completed.
 
-Note:
-- Takeoff and landing are scored manually
-- The judging system only accepts one recognition result
-- Please send results after all recognitions are complete
-- The system will print results in the command line
-- If the system does not receive results, judges can manually assign scores based on printed results
+### Scoring Rules (Total 100 Points)
+- Basic Maneuvers (Total 30 Points)
+- Drone takeoff: 15 points
+- Drone landing: 15 points
 
-## Scoring Rules
+### Ball Recognition Task (Total 20 Points)
+- Two balls, each worth 10 points.
 
-### Basic Movement Scores
-- Drone takeoff: 5 points
-- Drone landing: 5 points
+### Window Crossing Task (Total 20 Points)
+- Drone crosses through the circle marked as the fire point: 20 points.
 
-### Ring Passing Task
-- Passing through the ring specified by the opposing team: 10 points
-- Double ring positions and heights are specified by teaching assistants
+### Sensor Light Tracking Task (Total 30 Points)
+Three sensor lights will light up sequentially. The drone needs to reach each one and turn it off in order.
+- Each sensor light: 10 points.
 
-### Image Recognition Task (Total 20 points)
-Recognize images at different positions within the time limit:
-- Type A images: 3 points each
-  * 3 sets of images + positions specified by the opposing team
-  * Free choice of horizontal or vertical orientation
-- Type B images: 1 point each
-  * 5 sets of images at fixed positions specified by teaching assistants
-- Type C images: 6 points each
-  * Images at rotating positions specified by teaching assistants
+In case of a tie, the team with the shorter time wins.
 
 ## System Requirements
-
 - ROS environment
 - Python 3
 - PyQt5
 - OpenCV
 
-## Configuration
-
-System configuration can be modified in `scripts/config.yaml`, including:
-- Team name
-- Correct answers
-- Competition stage
-
 ## License
-
 [License Type]
 
 ## Language
-
 [简体中文](README_CN.md) | English

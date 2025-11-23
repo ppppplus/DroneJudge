@@ -166,113 +166,6 @@ class Ui_MainWindow(object):
 
         # 将信息卡片添加到主布局
         self.mainLayout.addWidget(self.infoCard)
-
-        
-        # # 创建顶部信息卡片
-        # self.infoCard = QtWidgets.QWidget()
-        # self.infoCard.setStyleSheet("""
-        #     QWidget {
-        #         background-color: white;
-        #         border-radius: 15px;
-        #         border: 1px solid #e0e0e0;
-        #     }
-        # """)
-        # self.infoLayout = QtWidgets.QHBoxLayout(self.infoCard)
-        # self.infoLayout.setContentsMargins(30, 20, 30, 20)
-
-        # # ===== 创建按钮列（左侧竖排） =====
-        # self.buttonLayout = QtWidgets.QVBoxLayout()
-        # self.buttonLayout.setContentsMargins(0, 0, 0, 0)
-        # self.buttonLayout.setSpacing(10)
-
-        # self.timerStartButton = QtWidgets.QPushButton("开始计时")
-        # self.timerStartButton.setFixedWidth(150)
-        # self.buttonLayout.addWidget(self.timerStartButton)
-
-        # self.timerStopButton = QtWidgets.QPushButton("停止计时")
-        # self.timerStopButton.setFixedWidth(150)
-        # self.timerStopButton.setEnabled(False)
-        # self.buttonLayout.addWidget(self.timerStopButton)
-
-        # self.refreshButton = QtWidgets.QPushButton("重置")
-        # self.refreshButton.setFixedWidth(150)
-        # self.buttonLayout.addWidget(self.refreshButton)
-
-        # # 用 addLayout 而不是 addWidget
-        # self.infoLayout.addLayout(self.buttonLayout)
-        
-        # # 队伍信息部分
-        # self.teamLabel = QtWidgets.QLabel("队伍名称")
-        # self.teamLabel.setStyleSheet("""
-        #     color: #7f8c8d;
-        #     font-size: 36px;
-        #     font-weight: normal;
-        # """)
-        # self.infoLayout.addWidget(self.teamLabel)
-
-        # # 队伍下拉框（即展示用）
-        # self.teamComboBox = QtWidgets.QComboBox()
-        # self.teamComboBox.setStyleSheet("""
-        #     font-size: 36px;
-        #     color: #2c3e50;
-        #     font-weight: bold;
-        # """)
-        # self.teamComboBox.setFixedWidth(300)  # 可选：控制宽度
-        # self.infoLayout.addWidget(self.teamComboBox)
-
-        # # 添加刷新按钮
-        # # self.refreshButton = QtWidgets.QPushButton("重置")
-        # # self.refreshButton.setFixedWidth(180)
-        # # self.infoLayout.addWidget(self.refreshButton)
-        
-        # # 添加计时器部分
-        # self.timerLabel = QtWidgets.QLabel("用时")
-        # self.timerLabel.setStyleSheet("""
-        #     color: #7f8c8d;
-        #     font-size: 48px;
-        #     font-weight: normal;
-        # """)
-        # self.infoLayout.addWidget(self.timerLabel)
-        
-        # self.timerDisplay = QtWidgets.QLabel("00:00.000")
-        # self.timerDisplay.setStyleSheet("""
-        #     color: #2c3e50;
-        #     font-size: 48px;
-        #     font-weight: bold;
-        # """)
-        # self.infoLayout.addWidget(self.timerDisplay)
-        
-        # # 添加计时控制按钮
-        # # self.timerStartButton = QtWidgets.QPushButton("开始计时")
-        # # self.timerStartButton.setFixedWidth(150)
-        # # self.infoLayout.addWidget(self.timerStartButton)
-        
-        # # self.timerStopButton = QtWidgets.QPushButton("停止计时")
-        # # self.timerStopButton.setFixedWidth(150)
-        # # self.timerStopButton.setEnabled(False)
-        # # self.infoLayout.addWidget(self.timerStopButton)
-        
-        # # self.infoLayout.addStretch()
-        
-        # # 分数显示
-        # self.scoreLabel = QtWidgets.QLabel("当前得分")
-        # self.scoreLabel.setStyleSheet("""
-        #     color: #7f8c8d;
-        #     font-size: 48px;
-        #     font-weight: normal;
-        # """)
-        # self.infoLayout.addWidget(self.scoreLabel)
-        
-        # self.scoreDisplay = QtWidgets.QLabel("00")
-        # self.scoreDisplay.setStyleSheet("""
-        #     color: #e74c3c;
-        #     font-size: 72px;
-        #     font-weight: bold;
-        # """)
-        # self.infoLayout.addWidget(self.scoreDisplay)
-        
-        # # 将信息卡片添加到主布局
-        # self.mainLayout.addWidget(self.infoCard)
         
         # 创建内容区域
         self.contentArea = QtWidgets.QHBoxLayout()
@@ -295,45 +188,167 @@ class Ui_MainWindow(object):
                 background-color: #f8f9fa;
                 border-radius: 5px;
             }
+            QPushButton {
+                font-size: 18px;
+                padding: 10px;
+                background-color: none;     /* 初始无底色 */
+                color: #2c3e50;
+                border-radius: 5px;
+                border: 1px solid #cccccc;
+            }
+            QPushButton:hover {
+                background-color: #45a049;
+            }
         """)
-        
+
         self.resultsLayout = QtWidgets.QVBoxLayout(self.resultsCard)
         self.resultsLayout.setContentsMargins(20, 20, 20, 20)
-        
-        # 创建5x5网格布局
-        self.gridLayout = QtWidgets.QGridLayout()
-        self.gridLayout.setSpacing(10)
-        
-        # 创建网格中的标签
-        self.gridLabels = []
-        for i in range(5):
-            row = []
-            for j in range(5):
-                label = QtWidgets.QLabel("")
-                label.setAlignment(QtCore.Qt.AlignCenter)
-                label.setMinimumSize(120, 120)
-                self.gridLayout.addWidget(label, i, j)
-                row.append(label)
-            self.gridLabels.append(row)
-        
-        # 设置特定位置的标签
-        positions = {
-            (0, 2): "1号", (4, 2): "2号", (1, 1): "3号",
-            (3, 3): "4号", (2, 0): "5号", (2, 4): "6号",
-            (3, 1): "7号", (1, 3): "8号", (2, 2): "9号"
-        }
-        
-        for pos, text in positions.items():
-            self.gridLabels[pos[0]][pos[1]].setText(text)
-        
-        # 添加起飞和降落按钮
+
+        # 创建一个顶部按钮布局，包含"起飞"和"降落"按钮
+        topLayout = QtWidgets.QVBoxLayout()
         self.takeoffButton = QtWidgets.QPushButton("起飞成功")
         self.landingButton = QtWidgets.QPushButton("降落成功")
-        self.gridLayout.addWidget(self.takeoffButton, 0, 0)
-        self.gridLayout.addWidget(self.landingButton, 4, 4)
+        topLayout.addWidget(self.takeoffButton)
+        topLayout.addWidget(self.landingButton)
+
+        circleLayout = QtWidgets.QGridLayout()
+        circleLayout.setSpacing(15)
+
+        # --- 第一行：正确答案 ---
+        titleCorrect = QtWidgets.QLabel("正确答案：")
+        titleCorrect.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        titleCorrect.setStyleSheet("font-size: 28px; font-weight: bold;")
+        circleLayout.addWidget(titleCorrect, 0, 0)
+
+        self.correct_labels = []
+        for i in range(2):
+            btn = QtWidgets.QPushButton("")
+            btn.setFixedSize(36, 36)
+            btn.setEnabled(False)
+            btn.setStyleSheet("""
+                background-color: #00aaff;
+                border-radius: 18px;
+                border: 2px solid #0077cc;
+            """)
+            self.correct_labels.append(btn)
+            circleLayout.addWidget(btn, 0, i + 1)
+
+        # --- 第二行：识别结果 ---
+        titleResult = QtWidgets.QLabel("识别结果：")
+        titleResult.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        titleResult.setStyleSheet("font-size: 28px; font-weight: bold;")
+        circleLayout.addWidget(titleResult, 1, 0)
+
+        self.result_labels = []
+        for i in range(2):
+            btn = QtWidgets.QPushButton("")
+            btn.setFixedSize(36, 36)
+            btn.setEnabled(False)
+            btn.setStyleSheet("""
+                background-color: #ffaa00;
+                border-radius: 18px;
+                border: 2px solid #cc7700;
+            """)
+            self.result_labels.append(btn)
+            circleLayout.addWidget(btn, 1, i + 1)
+        # --- 红点穿窗 ---
+        windowsGroup = QtWidgets.QWidget()
+        windowsGroup.setStyleSheet("""
+            QWidget {
+                background-color: #f8f9fa;
+                border: 2px solid #cccccc;
+                border-radius: 10px;
+            }
+        """)
+
+        windowsGroupLayout = QtWidgets.QHBoxLayout(windowsGroup)
+        windowsGroupLayout.setContentsMargins(15, 15, 15, 15)
+        windowsGroupLayout.setSpacing(20)
+        self.window_buttons = []
+
+        for i in range(3):
+            window = QtWidgets.QPushButton("")
+            window.setFixedSize(80, 40)
+            window.setEnabled(True)
+            window.setCheckable(True)  # 使按钮可 toggle
+            
+            window.setStyleSheet("""
+                QPushButton {
+                    background-color: #87CEEB;  /* 天蓝色 */
+                    border: 2px solid #3498db;
+                    border-radius: 5px;
+                }
+                QPushButton:checked {
+                    background-color: #ff5555;
+                    border: 2px solid #cc0000;
+                }
+            """)
+
+            # 点击信号
+            # window.clicked.connect(lambda _, idx=i: self.on_window_clicked(idx))
+
+            self.window_buttons.append(window)
+            windowsGroupLayout.addWidget(window)
+
+        # --- 九宫格白板容器 ---
+        self.boardWidget = QtWidgets.QWidget()
+        self.boardWidget.setStyleSheet("""
+            QWidget {
+                background-color: #ffffff;
+                border-radius: 15px;
+                border: 1px solid #e0e0e0;
+            }
+        """)
+        boardLayout = QtWidgets.QVBoxLayout(self.boardWidget)
+        boardLayout.setContentsMargins(20, 20, 20, 20)
+
+        # --- 九宫格布局 ---
+        gridLayout = QtWidgets.QGridLayout()
+        gridLayout.setSpacing(20)      # 每个圆之间的间隔
+        gridLayout.setContentsMargins(10, 10, 10, 10)
+
+        self.grid_buttons = []         # 存 9 个圆按钮
+
+        for i in range(3):
+            row = []
+            for j in range(3):
+                btn = QtWidgets.QPushButton("")
+                btn.setFixedSize(120, 120)         # 圆直径
+                btn.setEnabled(False)              # 默认不可点（你可以改成 True）
+                btn.setStyleSheet("""
+                    QPushButton {
+                        background-color: #cccccc;
+                        border-radius: 60px;       /* 保证是圆 */
+                        border: 2px solid #999999;
+                    }
+                """)
+
+                gridLayout.addWidget(btn, i, j)
+                row.append(btn)
+
+            self.grid_buttons.append(row)
+
+        boardLayout.addLayout(gridLayout)
+
+        # 你原来 resultsLayout = QVBoxLayout(self.resultsCard) 已经有内容了
+        # 只需要把整个“九宫格白板”加进去
         
-        self.resultsLayout.addLayout(self.gridLayout)
-        
+        topRowLayout = QtWidgets.QHBoxLayout()
+        # 左侧按钮是一个垂直布局
+        topRowLayout.addLayout(topLayout)
+        # 右侧是正确答案 + 识别结果（2x3）
+        topRowLayout.addLayout(circleLayout)
+        # 把这一行（按钮+圆圈）加入总布局
+        self.resultsLayout.addLayout(topRowLayout)
+        # 加入窗户
+        self.resultsLayout.addWidget(windowsGroup)
+        # 再加入九宫格
+        # self.resultsLayout.addLayout(gridLayout)
+        self.resultsLayout.addWidget(self.boardWidget)
+        # 让所有内容靠上
+        self.resultsLayout.addStretch(1)
+
+
         # 右侧视频区域
         self.videoCard = QtWidgets.QWidget()
         self.videoCard.setStyleSheet("""
