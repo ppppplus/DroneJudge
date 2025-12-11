@@ -313,6 +313,21 @@ class Ui_MainWindow(object):
 
         boardLayout.addLayout(gridLayout)
 
+        # 信息打印区域
+        self.infoLabel = QtWidgets.QLabel("等待任务信息...")
+        self.infoLabel.setAlignment(Qt.AlignCenter)
+        self.infoLabel.setStyleSheet("""
+            QLabel {
+                font-size: 26px;
+                color: #333333;
+                font-weight: bold;
+                background-color: #f0f0f0;
+                padding: 12px;
+                border-radius: 10px;
+                border: 1px solid #cccccc;
+            }
+        """)
+
         topRowLayout = QtWidgets.QHBoxLayout()
         # 左侧按钮是一个垂直布局
         topRowLayout.addLayout(topLayout)
@@ -324,8 +339,12 @@ class Ui_MainWindow(object):
         self.resultsLayout.addWidget(windowsGroup)
         # 加入九宫格
         self.resultsLayout.addWidget(self.boardWidget)
+        # 加入信息打印区域
+        self.resultsLayout.addWidget(self.infoLabel)
         # 让所有内容靠上
         self.resultsLayout.addStretch(1)
+
+        
 
 
         # 右侧视频区域

@@ -6,12 +6,14 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 import sys, os
 import multiprocessing
+from multiprocessing import Event
 from PyQt5.QtWidgets import QApplication, QMainWindow, QPushButton, QWidget, QHBoxLayout, QVBoxLayout, QLabel, QGridLayout
 from PyQt5.QtCore import QTimer, QTime, Qt
 from std_msgs.msg import String
 from qt_gui import Ui_MainWindow
 import yaml
 from sensor_msgs.msg import Image, CompressedImage
+from geometry_msgs.msg import PoseStamped
 import cv2
 from cv_bridge import CvBridge
 from PyQt5.QtGui import QImage, QPixmap
@@ -19,9 +21,25 @@ import argparse
 import rospy
 import numpy as np
 import random
+import math
+import signal
+
+color_map = {
+    'r': '红',
+    'g': '绿',
+    'b': '蓝',
+}
+
+def translate_color_pair(code):
+    if len(code) != 2:
+        return code  # fallback
+
+    c1 = color_map.get(code[0], code[0])
+    c2 = color_map.get(code[1], code[1])
+    return c1 + c2     
 
 # =================== ROS Worker 子进程 =================== #
-def ros_worker(master_uri, local_ip, rmtt_name, queue):
+def ros_worker(master_uri, local_ip, rmtt_name, queue, stop_event):
     """子进程：连接指定 ROS_MASTER_URI，转发消息到队列"""
     os.environ["ROS_MASTER_URI"] = master_uri
     os.environ["ROS_IP"] = local_ip
@@ -38,12 +56,24 @@ def ros_worker(master_uri, local_ip, rmtt_name, queue):
             queue.put(("image", cv_image))
         except Exception as e:
             rospy.logerr(f"img convert failed: {e}")
+    
+    def pose_cb(msg):
+        queue.put(("pose", msg.pose))
 
     rospy.Subscriber("/judge", String, judge_cb)
     rospy.Subscriber(f"/{rmtt_name}/image_raw/compressed", CompressedImage, image_cb)
+    rospy.Subscriber(f"/{rmtt_name}/pose", PoseStamped, pose_cb)
 
-    rospy.spin()
-
+    # rospy.spin()
+    rate = rospy.Rate(10)
+    try:
+        while not rospy.is_shutdown() and not stop_event.is_set():
+            rate.sleep()
+    except rospy.ROSInterruptException:
+        pass
+    finally:
+        rospy.signal_shutdown("ROS worker exit")
+        print("[INFO] ROS worker exited gracefully")
 
 # =================== 主窗口 GUI =================== #
 class RosVisualizer(QMainWindow):
@@ -56,7 +86,11 @@ class RosVisualizer(QMainWindow):
         # 队伍列表
         teams = self.load_team_list()
         for t in teams:
-            self.ui.teamComboBox.addItem(t["name"], t.get("ros_master", ""))
+            user_data = {
+                "ros_master": t.get("ros_master", ""),
+                "rmtt_name": t.get("rmtt_name", "")
+            }
+            self.ui.teamComboBox.addItem(t["name"], user_data)
         self.ui.teamComboBox.currentTextChanged.connect(self.update_team_name)
 
         # 按钮点击事件绑定
@@ -98,9 +132,20 @@ class RosVisualizer(QMainWindow):
         # ROS Worker 子进程
         self.ros_proc = None
         self.ros_queue = None
+        self.ros_stop_event = Event()
 
         # 初次重置
         self.reset_all()
+    
+    @staticmethod
+    def _quat_to_yaw(q):
+        """
+        四元数转 yaw
+        """
+        qx, qy, qz, qw = q.x, q.y, q.z, q.w
+        siny_cosp = 2 * (qw*qz + qx*qy)
+        cosy_cosp = 1 - 2 * (qy*qy + qz*qz)
+        return int(math.degrees(math.atan2(siny_cosp, cosy_cosp)))
 
     # ---------------- 队伍管理 ---------------- #
     def load_team_list(self):
@@ -115,20 +160,34 @@ class RosVisualizer(QMainWindow):
 
     def update_team_name(self, name):
         index = self.ui.teamComboBox.currentIndex()
-        new_master = self.ui.teamComboBox.itemData(index)
-        rmtt_name = self.ui.teamComboBox.itemData(index, role=Qt.UserRole+1)
-
+        data = self.ui.teamComboBox.itemData(index)
+        if data:
+            new_master = data.get("ros_master")
+            rmtt_name = data.get("rmtt_name")
+            # print(f"选择队伍: {name}, ROS_MASTER={ros_master}, RMTT={rmtt}")
         # 停掉旧的 worker
         if self.ros_proc:
-            self.ros_proc.terminate()
+            print(f"[INFO] Stopping old ROS worker...")
+            self.ros_stop_event.set()
+            self.ros_proc.join(timeout=1)
+            if self.ros_proc.is_alive():
+                print("[WARN] ROS worker did not exit, forcing terminate...")
+                self.ros_proc.terminate()
+                self.ros_proc.join()
             self.ros_proc = None
+            if self.ros_queue:
+                self.ros_queue.close()
+                self.ros_queue = None
+
         print(f"start new worker of {name}")
         # 启动新的 worker
-        q = multiprocessing.Queue()
-        p = multiprocessing.Process(target=ros_worker, args=(new_master, self.local_ip, rmtt_name, q))
-        p.start()
-        self.ros_proc = p
-        self.ros_queue = q
+        self.ros_queue = multiprocessing.Queue()
+        self.ros_stop_event = Event()
+        self.ros_proc = multiprocessing.Process(
+            target=ros_worker,
+            args=(new_master, self.local_ip, rmtt_name, self.ros_queue, self.ros_stop_event)
+        )
+        self.ros_proc.start()
 
         # 切换队伍时重置
         self.reset_all()
@@ -142,7 +201,12 @@ class RosVisualizer(QMainWindow):
         # ---- 颜色判定（例如 "rg","rb"） ----
         if not self.recog_done:
             if len(msg) == 2 and all(c in 'rgb' for c in msg.lower()):
+                chinese_name = translate_color_pair(msg.lower())
+                self.ui.infoLabel.setText(f"收到识别结果：{chinese_name}")
                 self.handle_recog_judge(msg.lower())
+                return
+            elif msg.startswith("target"):
+                self.handel_target_judge(msg)
                 return
 
     def handle_recog_judge(self, payload):
@@ -175,6 +239,48 @@ class RosVisualizer(QMainWindow):
         self.score += add_score
         self.recog_done = True
         self.ui.scoreDisplay.setText(str(self.score))
+    
+    def handel_target_judge(self, msg):
+        """
+        msg.data 可能是 'target1', 'target2', 'target3'
+        收到后判断当前位姿是否在对应 target 的范围内
+        并把 xyz 打印到打印区
+        """
+        target_name = msg.data
+
+        # 你的当前位姿
+        if self.position is not None:
+            x = self.position.x
+            y = self.position.y
+            z = self.position.z
+        else:
+            self.ui.infoLabel.setText(
+                f"收到 {target_name}，当前位姿无法获取！"
+            )
+            return
+
+        # 你定义的 target 范围（示例，可按你的场景修改）
+        target_ranges = {
+            "target1": {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0},
+            "target2": {"xmin": 1.0, "xmax": 2.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0},
+            "target3": {"xmin": 0.0, "xmax": 1.0, "ymin": 1.0, "ymax": 2.0, "zmin": 0.0, "zmax": 1.0},
+        }
+
+        if target_name not in target_ranges:
+            self.ui.infoLabel.setText(f"Unkown target: {target_name}")
+            return
+
+        r = target_ranges[target_name]
+
+        # 判断是否在范围内
+        in_range = (r["xmin"] <= x <= r["xmax"] and
+                    r["ymin"] <= y <= r["ymax"] and
+                    r["zmin"] <= z <= r["zmax"])
+
+        # 打印到 UI
+        self.ui.infoLabel.setText(
+            f"收到 {target_name}，当前位姿 = ({x:.3f}, {y:.3f}, {z:.3f})"
+        )
 
     # ---------------- GUI 更新 ---------------- #
     def update_gui(self):
@@ -183,6 +289,8 @@ class RosVisualizer(QMainWindow):
             topic, data = self.ros_queue.get()
             if topic == "image":
                 self.update_video_display(data)
+            elif topic == "pose":
+                self.update_pose(data)
             else:
                 self.handle_ros_msg(topic, data)
 
@@ -195,10 +303,24 @@ class RosVisualizer(QMainWindow):
         self.ui.scoreDisplay.setText(str(self.score))
 
     def update_video_display(self, frame):
+        # 先显示图像
+        # frame = np.ascontiguousarray(frame)
+        if self.position is not None and self.yaw_deg is not None:
+            text = f"x={self.position.x:.2f}, y={self.position.y:.2f}, z={self.position.z:.2f}, yaw={self.yaw_deg:d}°"
+            frame_bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+            cv2.putText(frame_bgr, text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0,0,255), 2)  # 红色
+            frame = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+
         h, w, ch = frame.shape
-        bytes_per_line = 3 * w
+        bytes_per_line = ch * w
         q_img = QImage(frame.data, w, h, bytes_per_line, QImage.Format_RGB888)
-        self.ui.videoDisplay.setPixmap(QPixmap.fromImage(q_img))
+        self.ui.videoDisplay.setPixmap(QPixmap.fromImage(q_img).scaled(
+            self.ui.videoDisplay.width(), self.ui.videoDisplay.height(), Qt.KeepAspectRatio
+        ))
+
+    def update_pose(self, pose):
+        self.yaw_deg = self._quat_to_yaw(pose.orientation)
+        self.position = pose.position
 
     def closeEvent(self, event):
         if self.ros_proc:
@@ -408,6 +530,9 @@ class RosVisualizer(QMainWindow):
                 btn.setEnabled(False)
 
     def reset_all(self):
+        # 位姿
+        self.position = None
+        self.yaw_deg = None
         # 分数与识别记录
         self.score = 0
         self.ui.scoreDisplay.setText("0")
@@ -463,7 +588,32 @@ def main(local_ip):
     app = QApplication(sys.argv)
     window = RosVisualizer(local_ip)
     window.show()
+
+    def handle_exit(*args):
+        print("[INFO] Ctrl+C detected, cleaning up...")
+        if window.gui_timer.isActive():
+            window.gui_timer.stop()
+        if window.ros_proc and window.ros_proc.is_alive():
+            if hasattr(window, "ros_stop_event"):
+                window.ros_stop_event.set()
+            window.ros_proc.join(timeout=1)
+            if window.ros_proc.is_alive():
+                window.ros_proc.terminate()
+                window.ros_proc.join()
+        if window.ros_queue:
+            try:
+                while not window.ros_queue.empty():
+                    window.ros_queue.get_nowait()
+            except:
+                pass
+            # window.ros_queue.close()
+            # window.ros_queue = None
+        cv2.destroyAllWindows()
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, handle_exit)
     sys.exit(app.exec_())
+
 
 
 if __name__ == '__main__':
