@@ -48,12 +48,30 @@ def ros_worker(master_uri, local_ip, rmtt_name, queue, stop_event):
     def judge_cb(msg):
         queue.put(("judge", msg.data))
 
+    # def image_cb(data):
+    #     try:
+    #         np_arr = np.fromstring(data.data, np.uint8)
+    #         cv_image = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+    #         cv_image = cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)
+    #         queue.put(("image", cv_image))
+    #     except Exception as e:
+    #         rospy.logerr(f"img convert failed: {e}")
+    
     def image_cb(data):
         try:
-            np_arr = np.fromstring(data.data, np.uint8)
+            np_arr = np.frombuffer(data.data, np.uint8)
             cv_image = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+
+            if cv_image is None:
+                rospy.logwarn("decode failed")
+                return
+
             cv_image = cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)
-            queue.put(("image", cv_image))
+
+            try:
+                queue.put_nowait(("image", cv_image))
+            except:
+                pass  # queue 满
         except Exception as e:
             rospy.logerr(f"img convert failed: {e}")
     
@@ -61,8 +79,10 @@ def ros_worker(master_uri, local_ip, rmtt_name, queue, stop_event):
         queue.put(("pose", msg.pose))
 
     rospy.Subscriber("/judge", String, judge_cb)
-    rospy.Subscriber(f"/{rmtt_name}/image_raw/compressed", CompressedImage, image_cb)
-    rospy.Subscriber(f"/{rmtt_name}/pose", PoseStamped, pose_cb)
+    # rospy.Subscriber(f"/{rmtt_name}/image_raw/compressed", CompressedImage, image_cb)
+    # rospy.Subscriber(f"/{rmtt_name}/pose", PoseStamped, pose_cb)
+    rospy.Subscriber("/front_cam/camera/image/compressed", CompressedImage, image_cb)
+    rospy.Subscriber("/ground_truth_to_tf/pose", PoseStamped, pose_cb)
 
     # rospy.spin()
     rate = rospy.Rate(10)
@@ -206,7 +226,7 @@ class RosVisualizer(QMainWindow):
                 self.handle_recog_judge(msg.lower())
                 return
             elif msg.startswith("target"):
-                self.handel_target_judge(msg)
+                self.handle_target_judge(msg)
                 return
 
     def handle_recog_judge(self, payload):
@@ -240,13 +260,13 @@ class RosVisualizer(QMainWindow):
         self.recog_done = True
         self.ui.scoreDisplay.setText(str(self.score))
     
-    def handel_target_judge(self, msg):
+    def handle_target_judge(self, data):
         """
-        msg.data 可能是 'target1', 'target2', 'target3'
+        data 可能是 'target1', 'target2', 'target3'
         收到后判断当前位姿是否在对应 target 的范围内
         并把 xyz 打印到打印区
         """
-        target_name = msg.data
+        target_name = data
 
         # 你的当前位姿
         if self.position is not None:
@@ -286,7 +306,7 @@ class RosVisualizer(QMainWindow):
     def update_gui(self):
         # 从队列读取 ROS worker 消息
         if self.ros_queue and not self.ros_queue.empty():
-            topic, data = self.ros_queue.get()
+            topic, data = self.ros_queue.get()            
             if topic == "image":
                 self.update_video_display(data)
             elif topic == "pose":
@@ -304,19 +324,19 @@ class RosVisualizer(QMainWindow):
 
     def update_video_display(self, frame):
         # 先显示图像
-        # frame = np.ascontiguousarray(frame)
+        rgb = frame.copy()  # 深拷贝，确保内存稳定
         if self.position is not None and self.yaw_deg is not None:
-            text = f"x={self.position.x:.2f}, y={self.position.y:.2f}, z={self.position.z:.2f}, yaw={self.yaw_deg:d}°"
-            frame_bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+            text = f"x={self.position.x:.2f}, y={self.position.y:.2f}, z={self.position.z:.2f}, yaw={self.yaw_deg:d} deg"
+            frame_bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
             cv2.putText(frame_bgr, text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0,0,255), 2)  # 红色
-            frame = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-
-        h, w, ch = frame.shape
+            rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        h, w, ch = rgb.shape
         bytes_per_line = ch * w
-        q_img = QImage(frame.data, w, h, bytes_per_line, QImage.Format_RGB888)
-        self.ui.videoDisplay.setPixmap(QPixmap.fromImage(q_img).scaled(
-            self.ui.videoDisplay.width(), self.ui.videoDisplay.height(), Qt.KeepAspectRatio
-        ))
+        q_img = QImage(rgb.data, w, h, bytes_per_line, QImage.Format_RGB888)
+        if q_img.isNull():
+            print("FAIL: qimage creation failed!")
+            return
+        self.ui.videoDisplay.setPixmap(QPixmap.fromImage(q_img))
 
     def update_pose(self, pose):
         self.yaw_deg = self._quat_to_yaw(pose.orientation)
