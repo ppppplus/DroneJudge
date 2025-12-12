@@ -39,15 +39,29 @@ def translate_color_pair(code):
     return c1 + c2     
 
 # =================== ROS Worker 子进程 =================== #
-def ros_worker(master_uri, local_ip, rmtt_name, queue, stop_event):
+def ros_worker(master_uri, local_ip, rmtt_name, queue, shared_state, stop_event):
     """子进程：连接指定 ROS_MASTER_URI，转发消息到队列"""
     os.environ["ROS_MASTER_URI"] = master_uri
     os.environ["ROS_IP"] = local_ip
     rospy.init_node("qt_visualizer_worker", anonymous=True, disable_signals=True)
     print(f"[INFO] ROS_MASTER_URI={master_uri}, ROS_IP={local_ip}, rmtt_name={rmtt_name}")
+
     def judge_cb(msg):
         queue.put(("judge", msg.data))
 
+    def image_cb(data):
+        try:
+            np_arr = np.frombuffer(data.data, np.uint8)
+            img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
+            if img is None:
+                rospy.logwarn("decode failed")
+                return
+            shared_state["image"] = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        except Exception as e:
+            rospy.logerr(f"img convert failed: {e}")
+
+    def pose_cb(msg):
+        shared_state["pose"] = msg.pose
     # def image_cb(data):
     #     try:
     #         np_arr = np.fromstring(data.data, np.uint8)
@@ -56,27 +70,6 @@ def ros_worker(master_uri, local_ip, rmtt_name, queue, stop_event):
     #         queue.put(("image", cv_image))
     #     except Exception as e:
     #         rospy.logerr(f"img convert failed: {e}")
-    
-    def image_cb(data):
-        try:
-            np_arr = np.frombuffer(data.data, np.uint8)
-            cv_image = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-
-            if cv_image is None:
-                rospy.logwarn("decode failed")
-                return
-
-            cv_image = cv2.cvtColor(cv_image, cv2.COLOR_BGR2RGB)
-
-            try:
-                queue.put_nowait(("image", cv_image))
-            except:
-                pass  # queue 满
-        except Exception as e:
-            rospy.logerr(f"img convert failed: {e}")
-    
-    def pose_cb(msg):
-        queue.put(("pose", msg.pose))
 
     rospy.Subscriber("/judge", String, judge_cb)
     # rospy.Subscriber(f"/{rmtt_name}/image_raw/compressed", CompressedImage, image_cb)
@@ -112,6 +105,9 @@ class RosVisualizer(QMainWindow):
             }
             self.ui.teamComboBox.addItem(t["name"], user_data)
         self.ui.teamComboBox.currentTextChanged.connect(self.update_team_name)
+
+        # 感应灯坐标
+        self.targets, self.radius = self.load_target_infos()
 
         # 按钮点击事件绑定
         self.ui.timerStartButton.clicked.connect(self.start_match_timer)
@@ -153,9 +149,12 @@ class RosVisualizer(QMainWindow):
         self.ros_proc = None
         self.ros_queue = None
         self.ros_stop_event = Event()
+        self.shared_state = None
 
         # 初次重置
-        self.reset_all()
+        # self.reset_all()
+        if self.ui.teamComboBox.count() > 0:
+            self.update_team_name(self.ui.teamComboBox.currentText())
     
     @staticmethod
     def _quat_to_yaw(q):
@@ -199,18 +198,41 @@ class RosVisualizer(QMainWindow):
                 self.ros_queue.close()
                 self.ros_queue = None
 
-        print(f"start new worker of {name}")
+        print(f"[INFO] Start new worker of {name}")
         # 启动新的 worker
         self.ros_queue = multiprocessing.Queue()
         self.ros_stop_event = Event()
+
+        manager = multiprocessing.Manager()
+        self.shared_state = manager.dict()
+        self.shared_state["image"] = None
+        self.shared_state["pose"] = None
         self.ros_proc = multiprocessing.Process(
             target=ros_worker,
-            args=(new_master, self.local_ip, rmtt_name, self.ros_queue, self.ros_stop_event)
+            args=(
+                new_master,
+                self.local_ip,
+                rmtt_name,
+                self.ros_queue,        # 只给 judge 用
+                self.shared_state,     # image / pose 用
+                self.ros_stop_event
+            )
         )
         self.ros_proc.start()
 
         # 切换队伍时重置
         self.reset_all()
+
+    # ---------------- 感应灯坐标管理 ---------------- #
+    def load_target_infos(self):
+        target_file = os.path.join(os.path.dirname(__file__), "targets.yaml")
+        try:
+            with open(target_file, "r") as f:
+                config = yaml.safe_load(f)
+            return config.get("targets", []), config.get("radius", 0.5)
+        except Exception as e:
+            print(f"[Error] Load targets failed: {e}")
+            return []
 
     # ---------------- ROS 消息处理 ---------------- #
     def handle_ros_msg(self, topic, data):
@@ -225,9 +247,9 @@ class RosVisualizer(QMainWindow):
                 self.ui.infoLabel.setText(f"收到识别结果：{chinese_name}")
                 self.handle_recog_judge(msg.lower())
                 return
-            elif msg.startswith("target"):
-                self.handle_target_judge(msg)
-                return
+        if msg.startswith("target"):
+            self.handle_target_judge(msg)
+            return
 
     def handle_recog_judge(self, payload):
         """
@@ -235,7 +257,7 @@ class RosVisualizer(QMainWindow):
         要求颜色和位置都必须一致才算正确。
         """
         p = payload.lower()
-        print(p)
+        print(f"[DEBUG] Get colors {p}")
         if len(p) != 2:
             return
 
@@ -243,7 +265,7 @@ class RosVisualizer(QMainWindow):
         color_map = {'r': '#FF0000', 'g': '#27ae60', 'b': '#3498db'}
 
         correct_chars = [lbl.property("color_char") for lbl in self.correct_labels]
-        print("correct_chars:", correct_chars)
+        # print("correct_chars:", correct_chars)
 
         # 更新下排显示（识别结果）并计分
         add_score = 0
@@ -262,57 +284,106 @@ class RosVisualizer(QMainWindow):
     
     def handle_target_judge(self, data):
         """
-        data 可能是 'target1', 'target2', 'target3'
-        收到后判断当前位姿是否在对应 target 的范围内
-        并把 xyz 打印到打印区
+        data: 'target1', 'target2', 'target3'
+        自动裁判逻辑：UAV 进入对应 target 范围判分
         """
         target_name = data
+        expected_target = f"target{self.current_light_index + 1}"
+        if target_name != expected_target:
+            print(
+                f"[WARN] Ignore early target {target_name}, expect {expected_target}"
+            )
+            return
 
-        # 你的当前位姿
-        if self.position is not None:
-            x = self.position.x
-            y = self.position.y
-            z = self.position.z
-        else:
+        # 当前位姿
+        if self.position is None:
             self.ui.infoLabel.setText(
                 f"收到 {target_name}，当前位姿无法获取！"
             )
             return
 
-        # 你定义的 target 范围（示例，可按你的场景修改）
-        target_ranges = {
-            "target1": {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0},
-            "target2": {"xmin": 1.0, "xmax": 2.0, "ymin": 0.0, "ymax": 1.0, "zmin": 0.0, "zmax": 1.0},
-            "target3": {"xmin": 0.0, "xmax": 1.0, "ymin": 1.0, "ymax": 2.0, "zmin": 0.0, "zmax": 1.0},
-        }
+        x = self.position.x
+        y = self.position.y
+        z = self.position.z
+        print(f"[Debug] Recv {target_name}, Current pose:", x, y, z)
 
-        if target_name not in target_ranges:
-            self.ui.infoLabel.setText(f"Unkown target: {target_name}")
+        # 使用 reset_lights() 动态生成的映射
+        if not hasattr(self, "target_to_id") or target_name not in self.target_to_id:
+            print(f"[ERROR] Unknown or inactive target: {target_name}")
             return
 
-        r = target_ranges[target_name]
+        sensor_id = self.target_to_id[target_name]  # e.g. '3'
 
-        # 判断是否在范围内
-        in_range = (r["xmin"] <= x <= r["xmax"] and
-                    r["ymin"] <= y <= r["ymax"] and
-                    r["zmin"] <= z <= r["zmax"])
+        if self.current_light_index >= len(self.light_sequence):
+            self.ui.infoLabel.setText("所有目标已判定完成")
+            return
 
-        # 打印到 UI
-        self.ui.infoLabel.setText(
-            f"收到 {target_name}，当前位姿 = ({x:.3f}, {y:.3f}, {z:.3f})"
-        )
+        # 读取该 target 的中心坐标（来自 targets.yaml）
+        target = self.targets.get(int(sensor_id)) or self.targets.get(sensor_id)
+        if target is None:
+            print(f"[Error] Target {sensor_id} not found")
+            return
+
+        tx, ty, tz = target["x"], target["y"], target["z"]
+
+        # 距离判定
+        dx = x - tx
+        dy = y - ty
+        dz = z - tz
+        dist = math.sqrt(dx * dx + dy * dy + dz * dz)
+
+        if sensor_id in self.light_clicked:
+            return
+
+        # 一次性判定（无论对错都进入下一个）
+        if dist <= self.radius:
+            # ✅ 进入目标范围，加分
+            self.score += 10
+            result_text = (
+                f"收到 {target_name}， 命中目标\n"
+                f"当前位置=({x:.2f},{y:.2f},{z:.2f}), dist={dist:.2f} m"
+            )
+
+            # UI 可选：变绿
+            pos = self.num_to_pos[sensor_id]
+            btn = self.ui.grid_buttons[pos[0]][pos[1]]
+            self.set_btn_color_and_text(btn, "#27ae60", btn.text())
+            self.light_clicked.add(sensor_id)
+        else:
+            # ❌ 未进入目标范围，不加分
+            result_text = (
+                f"收到 {target_name}， 未进入目标范围\n"
+                f"当前位置=({x:.2f},{y:.2f},{z:.2f}), dist={dist:.2f} m"
+            )
+
+        # 强制进入下一个 target（关键！）
+        self.current_light_index += 1
+
+        # UI 更新
+        self.ui.infoLabel.setText(result_text)
+        self.ui.scoreDisplay.setText(str(self.score))
 
     # ---------------- GUI 更新 ---------------- #
     def update_gui(self):
         # 从队列读取 ROS worker 消息
-        if self.ros_queue and not self.ros_queue.empty():
-            topic, data = self.ros_queue.get()            
-            if topic == "image":
-                self.update_video_display(data)
-            elif topic == "pose":
-                self.update_pose(data)
-            else:
+        while self.ros_queue and not self.ros_queue.empty():
+            try:
+                topic, data = self.ros_queue.get_nowait()
+            except Exception:
+                break
+
+            if topic == "judge":
                 self.handle_ros_msg(topic, data)
+
+        # 显示最新图像（如果有）
+        img = self.shared_state.get("image", None)
+        if img is not None:
+            self.update_video_display(img)
+
+        # 更新最新位姿
+        pose = self.shared_state.get("pose", None)
+        if pose is not None:
+            self.update_pose(pose)
 
         # 更新计时器
         if self.match_timer_running:
@@ -528,12 +599,14 @@ class RosVisualizer(QMainWindow):
         """)
 
     def reset_lights(self):
+        self.current_light_index = 0
         # 随机选 3 个感应灯标记为红色
         try:
             choose = random.sample(list(self.num_to_pos.keys()), 3)
         except Exception:
             choose = []
         self.light_numbers = set(choose)
+        self.light_sequence = choose[:] 
         self.light_clicked.clear()
 
         for idx, num in enumerate(choose, start=1):
@@ -548,6 +621,12 @@ class RosVisualizer(QMainWindow):
                 btn = self.ui.grid_buttons[pos[0]][pos[1]]
                 self.set_btn_color_and_text(btn, "#cccccc", "")
                 btn.setEnabled(False)
+        
+        # 本轮 targetX → 实际 target 编号 的映射
+        self.target_to_id = {}
+        for idx, target_id in enumerate(self.light_sequence, start=1):
+            self.target_to_id[f"target{idx}"] = target_id
+        print("[DEBUG] Current target2id: ", self.target_to_id, "RADIUS: ", self.radius)
 
     def reset_all(self):
         # 位姿
@@ -559,6 +638,7 @@ class RosVisualizer(QMainWindow):
         self.light_numbers.clear()
         self.light_clicked.clear()
         self.clicked_window = None
+        self.ui.infoLabel.setText("等待任务信息...")
 
         # 计时器
         self.match_timer = QTime(0, 0)
@@ -566,6 +646,11 @@ class RosVisualizer(QMainWindow):
         self.ui.timerDisplay.setText("00:00.000")
         self.ui.timerStartButton.setEnabled(True)
         self.ui.timerStopButton.setEnabled(False)
+
+        # 图像和位姿显示
+        if self.shared_state:
+            self.shared_state["image"] = None
+            self.shared_state["pose"] = None
 
         # 起飞/降落状态恢复
         self.takeoff_done = False
