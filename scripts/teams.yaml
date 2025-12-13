@@ -1,10 +1,10 @@
 teams:
   - name: Alpha
-    ros_master: http://192.168.50.21:11311
-    rmtt_name: rmtt01
+    ros_master: http://192.168.31.139:11311
+    rmtt_name: rmtt_01
   - name: Beta
-    ros_master: http://192.168.50.20:11311
-    rmtt_name: rmtt02
+    ros_master: http://192.168.31.136:11311
+    rmtt_name: HAJIMI
   - name: Gamma
     ros_master: http://192.168.50.197:11311
     rmtt_name: rmtt03

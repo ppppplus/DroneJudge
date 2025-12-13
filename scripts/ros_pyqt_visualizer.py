@@ -24,18 +24,17 @@ import random
 import math
 import signal
 
-color_map = {
-    'r': '红',
+chinese_color_map = {
+    'r': '橙',
     'g': '绿',
-    'b': '蓝',
 }
 
 def translate_color_pair(code):
     if len(code) != 2:
         return code  # fallback
 
-    c1 = color_map.get(code[0], code[0])
-    c2 = color_map.get(code[1], code[1])
+    c1 = chinese_color_map.get(code[0], code[0])
+    c2 = chinese_color_map.get(code[1], code[1])
     return c1 + c2     
 
 # =================== ROS Worker 子进程 =================== #
@@ -70,12 +69,12 @@ def ros_worker(master_uri, local_ip, rmtt_name, queue, shared_state, stop_event)
     #         queue.put(("image", cv_image))
     #     except Exception as e:
     #         rospy.logerr(f"img convert failed: {e}")
-
+    print(f"[DEBUG] Subscribe to /{rmtt_name}/image_raw/compressed, /{rmtt_name}/pose")
     rospy.Subscriber("/judge", String, judge_cb)
-    # rospy.Subscriber(f"/{rmtt_name}/image_raw/compressed", CompressedImage, image_cb)
-    # rospy.Subscriber(f"/{rmtt_name}/pose", PoseStamped, pose_cb)
-    rospy.Subscriber("/front_cam/camera/image/compressed", CompressedImage, image_cb)
-    rospy.Subscriber("/ground_truth_to_tf/pose", PoseStamped, pose_cb)
+    rospy.Subscriber(f"/{rmtt_name}/image_raw/compressed", CompressedImage, image_cb)
+    rospy.Subscriber(f"/{rmtt_name}/pose", PoseStamped, pose_cb)
+    # rospy.Subscriber("/front_cam/camera/image/compressed", CompressedImage, image_cb)
+    # rospy.Subscriber("/ground_truth_to_tf/pose", PoseStamped, pose_cb)
 
     # rospy.spin()
     rate = rospy.Rate(10)
@@ -242,7 +241,7 @@ class RosVisualizer(QMainWindow):
         msg = data.strip()
         # ---- 颜色判定（例如 "rg","rb"） ----
         if not self.recog_done:
-            if len(msg) == 2 and all(c in 'rgb' for c in msg.lower()):
+            if len(msg) == 2 and all(c in 'rg' for c in msg.lower()):
                 chinese_name = translate_color_pair(msg.lower())
                 self.ui.infoLabel.setText(f"收到识别结果：{chinese_name}")
                 self.handle_recog_judge(msg.lower())
@@ -262,7 +261,7 @@ class RosVisualizer(QMainWindow):
             return
 
         # 映射颜色
-        color_map = {'r': '#FF0000', 'g': '#27ae60', 'b': '#3498db'}
+        color_map = {'r': '#f39c12', 'g': '#27ae60'}
 
         correct_chars = [lbl.property("color_char") for lbl in self.correct_labels]
         # print("correct_chars:", correct_chars)
@@ -530,7 +529,7 @@ class RosVisualizer(QMainWindow):
                 background-color: {color};
                 border-radius: 60px;
                 border: 2px solid #999999;
-                font-size: 24px;
+                font-size: 48px;
                 font-weight: bold;
                 color: white;
             }}
@@ -676,8 +675,8 @@ class RosVisualizer(QMainWindow):
         使用字符 'r','g','b' 存储在属性 color_char 中。
         """
         self.recog_done = False
-        choices = random.sample(['r', 'g', 'b'], 2)
-        color_map = {'r': '#FF0000', 'g': '#27ae60', 'b': '#3498db'}
+        choices = random.sample(['r', 'g'], 2) 
+        color_map = {'r': '#f39c12', 'g': '#27ae60'}
         for i, ch in enumerate(choices):
             btn = self.correct_labels[i]
             btn.setStyleSheet(f"background-color: {color_map.get(ch, '#ffffff')}; border-radius: 18px; border: 1px solid #999;")
